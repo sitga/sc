@@ -20,16 +20,23 @@ class FileScanner(QThread):
     def __init__(self, folder_path: str, parent=None):
         super().__init__(parent)
         self.folder_path = folder_path
-        self.db = DatabaseManager()
+        self.db = None  # 延迟初始化 - 必须在线程中创建
         self.thumbnail_dir = Path.home() / ".material_library" / "thumbnails"
         self.thumbnail_dir.mkdir(parents=True, exist_ok=True)
         self.is_running = True
     
     def stop(self):
         self.is_running = False
+        if self.db:
+            self.db.close()
     
     def run(self):
         """扫描文件夹（优化版 - 支持大量文件高效处理）"""
+        # 在工作线程中创建数据库连接（SQLite线程安全要求）
+        self.db = DatabaseManager()
+        # 确保每个线程有独立的数据库连接
+        self.db._connect()
+        
         try:
             folder = Path(self.folder_path)
             if not folder.exists() or not folder.is_dir():
@@ -85,6 +92,10 @@ class FileScanner(QThread):
                     try:
                         stat = file_path.stat()
                     except (OSError, PermissionError):
+                        continue
+                    
+                    # 确保文件可以被访问（大小>0）
+                    if stat.st_size == 0:
                         continue
                     
                     width, height = None, None
