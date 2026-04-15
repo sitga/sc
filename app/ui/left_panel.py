@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QTreeWidget, QTreeWidgetItem,
-                               QPushButton, QScrollArea, QFrame, QHBoxLayout, QLabel)
+                               QPushButton, QScrollArea, QFrame, QHBoxLayout, QLabel,
+                               QFileDialog, QInputDialog)
 from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import QIcon, QFont
 
@@ -8,6 +9,8 @@ class LeftPanel(QWidget):
     category_selected = Signal(str)
     folder_selected = Signal(int)
     tag_selected = Signal(int)
+    add_folder_triggered = Signal(str)  # 添加文件夹信号
+    add_tag_triggered = Signal(str)  # 添加标签信号
     
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -55,52 +58,78 @@ class LeftPanel(QWidget):
         """)
     
     def create_category_section(self):
-        """创��分类浏览区域"""
+        """创建分类浏览区域"""
         widget = QWidget()
         layout = QVBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        layout.setSpacing(10)
         
-        # 标题
-        title = QLabel("分类浏览")
-        title.setFont(QFont("", 12, QFont.Bold))
-        title.setStyleSheet("color: #1e293b; padding: 4px 0;")
-        layout.addWidget(title)
+        # 标题 - 带图标
+        title_container = QWidget()
+        title_layout = QHBoxLayout(title_container)
+        title_layout.setContentsMargins(0, 0, 0, 0)
+        
+        title = QLabel("📂 分类浏览")
+        title.setFont(QFont("", 13, QFont.Bold))
+        title.setStyleSheet("color: #1e40af; padding: 4px 0;")
+        title_layout.addWidget(title)
+        
+        title_layout.addStretch()
+        
+        count_label = QLabel("6 类")
+        count_label.setFont(QFont("", 10))
+        count_label.setStyleSheet("color: #64748b;")
+        title_layout.addWidget(count_label)
+        
+        layout.addWidget(title_container)
+        
+        # 分类卡片容器
+        card_widget = QWidget()
+        card_widget.setStyleSheet("""
+            QWidget {
+                background: #f8fafc;
+                border-radius: 12px;
+            }
+        """)
+        card_layout = QVBoxLayout(card_widget)
+        card_layout.setContentsMargins(8, 8, 8, 8)
+        card_layout.setSpacing(6)
         
         # 分类按钮
         categories = [
             ('all', '📁 全部素材', '#3b82f6'),
-            ('image', '🖼️ 图片', '#10b981'),
-            ('video', '🎬 视频', '#f59e0b'),
-            ('audio', '🎵 音频', '#8b5cf6'),
-            ('document', '📄 文档', '#ec4899'),
-            ('favorite', '⭐ 收藏', '#ef4444'),
+            ('image', '🖼️ 图片素材', '#10b981'),
+            ('video', '🎬 视频素材', '#f59e0b'),
+            ('audio', '🎵 音频素材', '#8b5cf6'),
+            ('document', '📄 文档素材', '#ec4899'),
+            ('favorite', '⭐ 我的收藏', '#ef4444'),
         ]
         
         for cat_id, label, color in categories:
             btn = QPushButton(label)
-            btn.setFixedHeight(36)
+            btn.setFixedHeight(40)
+            btn.setCursor(Qt.PointingHandCursor)
             btn.setStyleSheet(f"""
                 QPushButton {{
                     text-align: left;
                     padding: 0 12px;
-                    border: none;
-                    border-radius: 6px;
+                    border: 1px solid transparent;
+                    border-radius: 8px;
                     font-size: 13px;
+                    font-weight: 500;
                     color: #475569;
                     background: transparent;
                 }}
                 QPushButton:hover {{
-                    background: #e2e8f0;
-                    color: #1e293b;
-                }}
-                QPushButton:pressed {{
-                    background: {color}20;
+                    background: white;
                     color: {color};
+                    border: 1px solid {color}30;
                 }}
             """)
             btn.clicked.connect(lambda checked, c=cat_id: self.category_selected.emit(c))
-            layout.addWidget(btn)
+            card_layout.addWidget(btn)
+        
+        layout.addWidget(card_widget)
         
         return widget
     
@@ -115,28 +144,32 @@ class LeftPanel(QWidget):
         title_layout = QHBoxLayout()
         title_layout.setContentsMargins(0, 0, 0, 0)
         
-        title = QLabel("文件夹")
-        title.setFont(QFont("", 12, QFont.Bold))
-        title.setStyleSheet("color: #1e293b; padding: 4px 0;")
+        title = QLabel("📂 文件夹")
+        title.setFont(QFont("", 13, QFont.Bold))
+        title.setStyleSheet("color: #1e40af; padding: 4px 0;")
         title_layout.addWidget(title)
         
         title_layout.addStretch()
         
         add_btn = QPushButton("+")
-        add_btn.setFixedSize(24, 24)
+        add_btn.setFixedSize(28, 28)
+        add_btn.setCursor(Qt.PointingHandCursor)
+        add_btn.setToolTip("添加素材文件夹")
         add_btn.setStyleSheet("""
             QPushButton {
                 border: none;
-                border-radius: 4px;
-                color: #64748b;
-                font-size: 14px;
+                border-radius: 6px;
+                color: #3b82f6;
+                font-size: 16px;
                 font-weight: bold;
+                background: #dbeafe;
             }
             QPushButton:hover {
-                background: #e2e8f0;
-                color: #1e293b;
+                background: #bfdbfe;
+                color: #1d4ed8;
             }
         """)
+        add_btn.clicked.connect(self.on_add_folder)
         title_layout.addWidget(add_btn)
         
         layout.addLayout(title_layout)
@@ -182,28 +215,32 @@ class LeftPanel(QWidget):
         title_layout = QHBoxLayout()
         title_layout.setContentsMargins(0, 0, 0, 0)
         
-        title = QLabel("标签")
-        title.setFont(QFont("", 12, QFont.Bold))
-        title.setStyleSheet("color: #1e293b; padding: 4px 0;")
+        title = QLabel("🏷️ 标签")
+        title.setFont(QFont("", 13, QFont.Bold))
+        title.setStyleSheet("color: #1e40af; padding: 4px 0;")
         title_layout.addWidget(title)
         
         title_layout.addStretch()
         
         add_btn = QPushButton("+")
-        add_btn.setFixedSize(24, 24)
+        add_btn.setFixedSize(28, 28)
+        add_btn.setCursor(Qt.PointingHandCursor)
+        add_btn.setToolTip("创建新标签")
         add_btn.setStyleSheet("""
             QPushButton {
                 border: none;
-                border-radius: 4px;
-                color: #64748b;
-                font-size: 14px;
+                border-radius: 6px;
+                color: #8b5cf6;
+                font-size: 16px;
                 font-weight: bold;
+                background: #ede9fe;
             }
             QPushButton:hover {
-                background: #e2e8f0;
-                color: #1e293b;
+                background: #ddd6fe;
+                color: #7c3aed;
             }
         """)
+        add_btn.clicked.connect(self.on_add_tag)
         title_layout.addWidget(add_btn)
         
         layout.addLayout(title_layout)
@@ -259,3 +296,17 @@ class LeftPanel(QWidget):
         """文件夹点击事件"""
         folder_id = item.data(0, Qt.UserRole)
         self.folder_selected.emit(folder_id)
+    
+    def on_add_folder(self):
+        """添加文件夹按钮点击"""
+        folder_path = QFileDialog.getExistingDirectory(
+            self, "选择素材文件夹", "", QFileDialog.ShowDirsOnly
+        )
+        if folder_path:
+            self.add_folder_triggered.emit(folder_path)
+    
+    def on_add_tag(self):
+        """添加标签按钮点击"""
+        tag, ok = QInputDialog.getText(self, "创建新标签", "输入标签名称:")
+        if ok and tag.strip():
+            self.add_tag_triggered.emit(tag.strip())

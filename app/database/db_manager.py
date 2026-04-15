@@ -5,23 +5,39 @@ from datetime import datetime
 from pathlib import Path
 
 class DatabaseManager:
-    _instance = None
+    """数据库管理类 - 不再使用单例，每个线程创建独立实例
+    SQLite要求连接只能在创建的线程中使用"""
     
-    def __new__(cls):
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
-            cls._instance._init()
-        return cls._instance
-    
-    def _init(self):
+    def __init__(self):
         self.db_path = Path.home() / ".material_library.db"
         self.conn = None
         self._connect()
         self._create_tables()
     
     def _connect(self):
-        self.conn = sqlite3.connect(str(self.db_path))
+        # 启用WAL模式支持更好的并发，check_same_thread=False允许灵活的线程使用
+        # 注意：虽然设置了check_same_thread=False，但SQLite最佳实践还是每个线程使用独立连接
+        self.conn = sqlite3.connect(
+            str(self.db_path),
+            check_same_thread=False,
+            timeout=30.0  # 增加超时时间处理并发
+        )
         self.conn.row_factory = sqlite3.Row
+        # 启用WAL模式（预写日志）- 大幅提升并发写入性能
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA synchronous=NORMAL")
+        self.conn.execute("PRAGMA cache_size=-64000")  # 64MB缓存
+        self.conn.execute("PRAGMA temp_store=MEMORY")
+    
+    def close(self):
+        """关闭数据库连接"""
+        if self.conn:
+            try:
+                self.conn.commit()
+                self.conn.close()
+            except Exception:
+                pass
+            self.conn = None
     
     def _create_tables(self):
         cursor = self.conn.cursor()

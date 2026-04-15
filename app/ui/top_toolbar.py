@@ -1,5 +1,5 @@
 from PySide6.QtWidgets import (QWidget, QHBoxLayout, QLineEdit, QPushButton, 
-                               QComboBox, QFileDialog, QToolButton, QMenu)
+                               QComboBox, QFileDialog, QToolButton, QMenu, QFrame)
 from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import QIcon, QAction
 
@@ -17,88 +17,124 @@ class TopToolbar(QWidget):
     
     def init_ui(self):
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(16, 12, 16, 12)
-        layout.setSpacing(12)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(16)
         
-        # 标题
+        # ========== 左侧：标题区域 ==========
         title_label = QPushButton("📁 素材库工作台")
         title_label.setStyleSheet("""
             QPushButton {
-                font-size: 18px;
-                font-weight: 600;
-                color: #1f2937;
+                font-size: 20px;
+                font-weight: 700;
+                color: #1e40af;
                 border: none;
-                padding: 0;
+                padding: 0 8px 0 0;
                 text-align: left;
             }
         """)
         layout.addWidget(title_label)
         
-        layout.addStretch()
+        # 分隔线
+        line1 = QFrame()
+        line1.setFrameShape(QFrame.VLine)
+        line1.setStyleSheet("background: #e2e8f0;")
+        line1.setFixedWidth(1)
+        layout.addWidget(line1)
         
-        # 搜索框
+        layout.addSpacing(8)
+        
+        # ========== 中间：搜索筛选排序区域 ==========
+        # 搜索框 - 更突出
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("搜索素材...")
-        self.search_input.setFixedWidth(280)
+        self.search_input.setPlaceholderText("🔍 搜索素材名称、标签...")
+        self.search_input.setFixedWidth(320)
         self.search_input.textChanged.connect(self.on_search)
         self.search_input.returnPressed.connect(self.on_search_enter)
         layout.addWidget(self.search_input)
         
+        layout.addSpacing(8)
+        
+        # 筛选按钮组容器
+        filter_group = QWidget()
+        filter_layout = QHBoxLayout(filter_group)
+        filter_layout.setContentsMargins(0, 0, 0, 0)
+        filter_layout.setSpacing(8)
+        
         # 筛选按钮
         self.filter_btn = QToolButton()
-        self.filter_btn.setText("筛选")
+        self.filter_btn.setText(" 筛选")
         self.filter_btn.setIcon(QIcon.fromTheme("filter"))
         self.filter_btn.setPopupMode(QToolButton.InstantPopup)
+        self.filter_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.filter_btn.setStyleSheet("""
             QToolButton {
-                padding: 8px 16px;
-                background: #f3f4f6;
-                border: none;
-                border-radius: 6px;
+                padding: 10px 18px;
+                background: #eff6ff;
+                color: #1d4ed8;
+                border: 1px solid #bfdbfe;
+                border-radius: 8px;
                 font-size: 13px;
+                font-weight: 500;
             }
             QToolButton:hover {
-                background: #e5e7eb;
+                background: #dbeafe;
             }
         """)
         self.create_filter_menu()
-        layout.addWidget(self.filter_btn)
+        filter_layout.addWidget(self.filter_btn)
         
         # 排序按钮
         self.sort_btn = QToolButton()
-        self.sort_btn.setText("排序")
+        self.sort_btn.setText(" 排序")
         self.sort_btn.setIcon(QIcon.fromTheme("view-sort"))
         self.sort_btn.setPopupMode(QToolButton.InstantPopup)
+        self.sort_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.sort_btn.setStyleSheet("""
             QToolButton {
-                padding: 8px 16px;
-                background: #f3f4f6;
-                border: none;
-                border-radius: 6px;
+                padding: 10px 18px;
+                background: #f0fdf4;
+                color: #15803d;
+                border: 1px solid #bbf7d0;
+                border-radius: 8px;
                 font-size: 13px;
+                font-weight: 500;
             }
             QToolButton:hover {
-                background: #e5e7eb;
+                background: #dcfce7;
             }
         """)
         self.create_sort_menu()
-        layout.addWidget(self.sort_btn)
+        filter_layout.addWidget(self.sort_btn)
+        
+        layout.addWidget(filter_group)
+        
+        layout.addSpacing(8)
         
         # 视图切换按钮
-        view_layout = QHBoxLayout()
-        view_layout.setSpacing(4)
+        view_group = QWidget()
+        view_group.setStyleSheet("""
+            QWidget {
+                background: #f8fafc;
+                border-radius: 8px;
+                border: 1px solid #e2e8f0;
+            }
+        """)
+        view_layout = QHBoxLayout(view_group)
+        view_layout.setContentsMargins(4, 4, 4, 4)
+        view_layout.setSpacing(2)
         
-        self.grid_view_btn = QPushButton("▦")
+        self.grid_view_btn = QPushButton("▦ 网格")
         self.grid_view_btn.setCheckable(True)
         self.grid_view_btn.setChecked(True)
-        self.grid_view_btn.setFixedSize(36, 36)
+        self.grid_view_btn.setFixedSize(64, 32)
         self.grid_view_btn.setStyleSheet("""
             QPushButton {
                 background: #3b82f6;
                 color: white;
                 border: none;
                 border-radius: 6px;
-                font-size: 16px;
+                font-size: 12px;
+                font-weight: 500;
             }
             QPushButton:checked {
                 background: #2563eb;
@@ -106,16 +142,17 @@ class TopToolbar(QWidget):
         """)
         view_layout.addWidget(self.grid_view_btn)
         
-        self.list_view_btn = QPushButton("☰")
+        self.list_view_btn = QPushButton("☰ 列表")
         self.list_view_btn.setCheckable(True)
-        self.list_view_btn.setFixedSize(36, 36)
+        self.list_view_btn.setFixedSize(64, 32)
         self.list_view_btn.setStyleSheet("""
             QPushButton {
-                background: #f3f4f6;
-                color: #374151;
+                background: transparent;
+                color: #64748b;
                 border: none;
                 border-radius: 6px;
-                font-size: 16px;
+                font-size: 12px;
+                font-weight: 500;
             }
             QPushButton:checked {
                 background: #2563eb;
@@ -124,23 +161,35 @@ class TopToolbar(QWidget):
         """)
         view_layout.addWidget(self.list_view_btn)
         
-        layout.addLayout(view_layout)
+        layout.addWidget(view_group)
         
         # 连接视图切换按钮
         self.grid_view_btn.clicked.connect(lambda: self.on_view_changed('grid'))
         self.list_view_btn.clicked.connect(lambda: self.on_view_changed('list'))
         
-        # 导入按钮
-        self.import_btn = QPushButton("+ 导入文件夹")
+        layout.addStretch()
+        
+        # 分隔线
+        line2 = QFrame()
+        line2.setFrameShape(QFrame.VLine)
+        line2.setStyleSheet("background: #e2e8f0;")
+        line2.setFixedWidth(1)
+        layout.addWidget(line2)
+        
+        layout.addSpacing(8)
+        
+        # ========== 右侧：操作区域 ==========
+        # 导入按钮 - 更突出
+        self.import_btn = QPushButton("📂 导入文件夹")
         self.import_btn.setStyleSheet("""
             QPushButton {
-                padding: 8px 20px;
+                padding: 10px 24px;
                 background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
                 color: white;
                 border: none;
-                border-radius: 6px;
+                border-radius: 8px;
                 font-size: 13px;
-                font-weight: 500;
+                font-weight: 600;
             }
             QPushButton:hover {
                 background: linear-gradient(135deg, #2563eb 0%, #1e40af 100%);

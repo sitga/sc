@@ -1,3 +1,4 @@
+import os
 from PySide6.QtWidgets import (QMainWindow, QSplitter, QVBoxLayout, QHBoxLayout, 
                                QWidget, QStatusBar, QProgressBar, QLabel)
 from PySide6.QtCore import Qt, Signal, QSize, QUrl
@@ -69,6 +70,8 @@ class MaterialLibraryApp(QMainWindow):
         self.left_panel.category_selected.connect(self.on_category_selected)
         self.left_panel.folder_selected.connect(self.on_folder_selected)
         self.left_panel.tag_selected.connect(self.on_tag_selected)
+        self.left_panel.add_folder_triggered.connect(self.on_import_folder)
+        self.left_panel.add_tag_triggered.connect(self.on_add_tag_from_left)
         content_splitter.addWidget(self.left_panel)
         
         # 中间面板
@@ -386,6 +389,14 @@ class MaterialLibraryApp(QMainWindow):
     def on_view_changed(self, view_mode: str):
         """视图切换"""
         self.center_panel.set_view_mode(view_mode)
+    
+    def on_add_tag_from_left(self, tag_name: str):
+        """从左侧面板添加标签"""
+        tag_id = self.db.get_or_create_tag(tag_name)
+        if tag_id:
+            all_tags = self.db.get_tags()
+            self.left_panel.set_tags(all_tags)
+            self.update_status(f"已创建标签: {tag_name}")
     
     def on_notes_updated(self, material_id: int, notes: str):
         """备注更新"""
