@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QTreeWidget, QTreeWidgetItem,
-                               QPushButton, QScrollArea, QFrame, QHBoxLayout, QLabel)
+                               QPushButton, QScrollArea, QFrame, QHBoxLayout, QLabel,
+                               QFileDialog, QInputDialog, QMessageBox)
 from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import QIcon, QFont
 
@@ -8,6 +9,8 @@ class LeftPanel(QWidget):
     category_selected = Signal(str)
     folder_selected = Signal(int)
     tag_selected = Signal(int)
+    import_folder_requested = Signal(str)
+    tag_created = Signal(str)
     
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -122,9 +125,10 @@ class LeftPanel(QWidget):
         
         title_layout.addStretch()
         
-        add_btn = QPushButton("+")
-        add_btn.setFixedSize(24, 24)
-        add_btn.setStyleSheet("""
+        self.add_folder_btn = QPushButton("+")
+        self.add_folder_btn.setFixedSize(24, 24)
+        self.add_folder_btn.setToolTip("导入文件夹")
+        self.add_folder_btn.setStyleSheet("""
             QPushButton {
                 border: none;
                 border-radius: 4px;
@@ -137,7 +141,8 @@ class LeftPanel(QWidget):
                 color: #1e293b;
             }
         """)
-        title_layout.addWidget(add_btn)
+        self.add_folder_btn.clicked.connect(self.on_add_folder)
+        title_layout.addWidget(self.add_folder_btn)
         
         layout.addLayout(title_layout)
         
@@ -189,9 +194,10 @@ class LeftPanel(QWidget):
         
         title_layout.addStretch()
         
-        add_btn = QPushButton("+")
-        add_btn.setFixedSize(24, 24)
-        add_btn.setStyleSheet("""
+        self.add_tag_btn = QPushButton("+")
+        self.add_tag_btn.setFixedSize(24, 24)
+        self.add_tag_btn.setToolTip("创建标签")
+        self.add_tag_btn.setStyleSheet("""
             QPushButton {
                 border: none;
                 border-radius: 4px;
@@ -204,7 +210,8 @@ class LeftPanel(QWidget):
                 color: #1e293b;
             }
         """)
-        title_layout.addWidget(add_btn)
+        self.add_tag_btn.clicked.connect(self.on_add_tag)
+        title_layout.addWidget(self.add_tag_btn)
         
         layout.addLayout(title_layout)
         
@@ -259,3 +266,17 @@ class LeftPanel(QWidget):
         """文件夹点击事件"""
         folder_id = item.data(0, Qt.UserRole)
         self.folder_selected.emit(folder_id)
+    
+    def on_add_folder(self):
+        """添加文件夹（导入）"""
+        folder_path = QFileDialog.getExistingDirectory(
+            self, "选择素材文件夹", "", QFileDialog.ShowDirsOnly
+        )
+        if folder_path:
+            self.import_folder_requested.emit(folder_path)
+    
+    def on_add_tag(self):
+        """创建新标签"""
+        tag_name, ok = QInputDialog.getText(self, "创建标签", "输入标签名称:")
+        if ok and tag_name.strip():
+            self.tag_created.emit(tag_name.strip())
