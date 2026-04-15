@@ -3,7 +3,8 @@ from pathlib import Path
 from datetime import datetime
 from PySide6.QtCore import QThread, Signal, QObject
 from typing import List, Dict, Any
-from ..database.db_manager import DatabaseManager
+import sqlite3
+
 from ..utils.file_utils import (
     get_file_type, get_file_hash, get_image_dimensions, 
     get_thumbnail_path, generate_thumbnail, extract_metadata,
@@ -17,16 +18,98 @@ class FileScanner(QThread):
     scan_finished = Signal(int)  # 扫描完成 (新增文件数)
     error_occurred = Signal(str)  # 错误信号
     
-    def __init__(self, folder_path: str, parent=None):
+    def __init__(self, folder_path: str, db_path: str, parent=None):
         super().__init__(parent)
         self.folder_path = folder_path
-        self.db = DatabaseManager()
+        self.db_path = db_path
         self.thumbnail_dir = Path.home() / ".material_library" / "thumbnails"
         self.thumbnail_dir.mkdir(parents=True, exist_ok=True)
         self.is_running = True
+        self.conn = None
     
     def stop(self):
         self.is_running = False
+    
+    def _get_connection(self):
+        """获取数据库连接（线程独立）"""
+        if self.conn is None:
+            self.conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+            self.conn.row_factory = sqlite3.Row
+        return self.conn
+    
+    def _close_connection(self):
+        """关闭数据库连接"""
+        if self.conn:
+            self.conn.close()
+            self.conn = None
+    
+    def _add_folder(self, path: str, name: str, parent_id: int = None) -> int:
+        """添加文件夹到数据库"""
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute('''
+            INSERT OR IGNORE INTO folders (path, name, parent_id)
+            VALUES (?, ?, ?)
+        ''', (path, name, parent_id))
+        conn.commit()
+        return cursor.lastrowid
+    
+    def _add_materials_batch(self, materials: List[Dict[str, Any]]) -> bool:
+        """批量添加素材"""
+        if not materials:
+            return True
+        
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        try:
+            for material_data in materials:
+                cursor.execute('''
+                    INSERT OR IGNORE INTO materials 
+                    (file_path, file_name, file_type, file_size, created_at, updated_at, 
+                     thumbnail_path, width, height, duration, rating, is_favorite, tags, notes, folder_id, last_accessed,
+                     file_extension, mime_type, bitrate, sample_rate, channels, page_count, author, title, album, genre)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ''', (
+                    material_data.get('file_path'),
+                    material_data.get('file_name'),
+                    material_data.get('file_type'),
+                    material_data.get('file_size'),
+                    material_data.get('created_at'),
+                    material_data.get('updated_at'),
+                    material_data.get('thumbnail_path'),
+                    material_data.get('width'),
+                    material_data.get('height'),
+                    material_data.get('duration'),
+                    material_data.get('rating', 0),
+                    material_data.get('is_favorite', False),
+                    material_data.get('tags', ''),
+                    material_data.get('notes', ''),
+                    material_data.get('folder_id'),
+                    material_data.get('last_accessed'),
+                    material_data.get('file_extension'),
+                    material_data.get('mime_type'),
+                    material_data.get('bitrate'),
+                    material_data.get('sample_rate'),
+                    material_data.get('channels'),
+                    material_data.get('page_count'),
+                    material_data.get('author'),
+                    material_data.get('title'),
+                    material_data.get('album'),
+                    material_data.get('genre')
+                ))
+            conn.commit()
+            return True
+        except Exception as e:
+            print(f"批量插入失败: {e}")
+            conn.rollback()
+            return False
+    
+    def _get_all_file_paths(self) -> set:
+        """获取所有已存在的文件路径"""
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute('SELECT file_path FROM materials')
+        return set(row['file_path'] for row in cursor.fetchall())
     
     def run(self):
         """扫描文件夹（优化版 - 支持大量文件高效处理）"""
@@ -37,7 +120,7 @@ class FileScanner(QThread):
                 return
             
             # 添加文件夹到数据库
-            folder_id = self.db.add_folder(str(folder), folder.name)
+            folder_id = self._add_folder(str(folder), folder.name)
             
             # 第一步：快速统计文件总数（用于进度显示）
             total_files = 0
@@ -51,7 +134,7 @@ class FileScanner(QThread):
                 return
             
             # 预获取所有已存在的文件路径（减少数据库查询次数）
-            existing_paths = set(self.db.get_all_file_paths())
+            existing_paths = self._get_all_file_paths()
             
             new_files_count = 0
             processed_files = 0
@@ -142,17 +225,19 @@ class FileScanner(QThread):
                     
                     # 批量插入数据库
                     if len(batch_materials) >= batch_size:
-                        self.db.add_materials_batch(batch_materials)
+                        self._add_materials_batch(batch_materials)
                         batch_materials = []
             
             # 处理剩余的批量数据
             if batch_materials:
-                self.db.add_materials_batch(batch_materials)
+                self._add_materials_batch(batch_materials)
             
+            self._close_connection()
             self.scan_finished.emit(new_files_count)
             
         except Exception as e:
             self.error_occurred.emit(str(e))
+
 
 class ThumbnailGenerator(QThread):
     """缩略图生成工作线程（优化版 - 支持批量处理和性能控制）"""
@@ -161,20 +246,49 @@ class ThumbnailGenerator(QThread):
     generation_finished = Signal()  # 完成信号
     batch_completed = Signal(int)  # 批量完成信号（用于UI增量更新）
     
-    def __init__(self, files: List[Dict[str, Any]], parent=None, batch_size: int = 50):
+    def __init__(self, files: List[Dict[str, Any]], db_path: str, parent=None, batch_size: int = 50):
         super().__init__(parent)
         self.files = files
-        self.db = None  # 延迟初始化数据库连接
+        self.db_path = db_path
         self.is_running = True
         self.batch_size = batch_size  # 每批处理的文件数
         self.processed_count = 0
+        self.conn = None
     
     def stop(self):
         self.is_running = False
     
+    def _get_connection(self):
+        """获取数据库连接（线程独立）"""
+        if self.conn is None:
+            self.conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+            self.conn.row_factory = sqlite3.Row
+        return self.conn
+    
+    def _close_connection(self):
+        """关闭数据库连接"""
+        if self.conn:
+            self.conn.close()
+            self.conn = None
+    
+    def _get_material_by_path(self, file_path: str) -> Optional[Dict[str, Any]]:
+        """通过路径获取素材"""
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute('SELECT * FROM materials WHERE file_path = ?', (file_path,))
+        row = cursor.fetchone()
+        return dict(row) if row else None
+    
+    def _update_material(self, material_id: int, updates: Dict[str, Any]):
+        """更新素材信息"""
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        set_clause = ', '.join([f'{k} = ?' for k in updates.keys()])
+        params = list(updates.values()) + [material_id]
+        cursor.execute(f'UPDATE materials SET {set_clause} WHERE id = ?', params)
+        conn.commit()
+    
     def run(self):
-        # 在工作线程中初始化数据库连接
-        self.db = DatabaseManager()
         total = len(self.files)
         
         # 分批处理，避免内存溢出
@@ -207,9 +321,9 @@ class ThumbnailGenerator(QThread):
                     success = generate_thumbnail(file_path, thumb_path)
                     if success:
                         # 更新数据库中的缩略图路径状态
-                        material = self.db.get_material_by_path(file_path)
+                        material = self._get_material_by_path(file_path)
                         if material:
-                            self.db.update_material(material['id'], {'thumbnail_path': thumb_path})
+                            self._update_material(material['id'], {'thumbnail_path': thumb_path})
                         self.thumbnail_generated.emit(file_path, thumb_path)
                 except Exception as e:
                     print(f"生成缩略图失败 {file_path}: {e}")
@@ -219,7 +333,6 @@ class ThumbnailGenerator(QThread):
             self.batch_completed.emit(self.processed_count)
         
         # 关闭数据库连接
-        if self.db:
-            self.db.close()
+        self._close_connection()
         
         self.generation_finished.emit()

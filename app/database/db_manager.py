@@ -20,7 +20,7 @@ class DatabaseManager:
         self._create_tables()
     
     def _connect(self):
-        self.conn = sqlite3.connect(str(self.db_path))
+        self.conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
     
     def _create_tables(self):
