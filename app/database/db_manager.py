@@ -1,27 +1,35 @@
 import sqlite3
 import os
+import threading
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 from pathlib import Path
 
 class DatabaseManager:
     _instance = None
+    _lock = threading.Lock()
     
     def __new__(cls):
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
-            cls._instance._init()
-        return cls._instance
+        with cls._lock:
+            if cls._instance is None:
+                cls._instance = super().__new__(cls)
+                cls._instance._init()
+            return cls._instance
     
     def _init(self):
         self.db_path = Path.home() / ".material_library.db"
-        self.conn = None
-        self._connect()
+        self._local = threading.local()
         self._create_tables()
     
     def _connect(self):
-        self.conn = sqlite3.connect(str(self.db_path))
-        self.conn.row_factory = sqlite3.Row
+        if not hasattr(self._local, 'conn') or self._local.conn is None:
+            self._local.conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+            self._local.conn.row_factory = sqlite3.Row
+        return self._local.conn
+    
+    @property
+    def conn(self):
+        return self._connect()
     
     def _create_tables(self):
         cursor = self.conn.cursor()
@@ -198,7 +206,7 @@ class DatabaseManager:
                     (file_path, file_name, file_type, file_size, created_at, updated_at, 
                      thumbnail_path, width, height, duration, rating, is_favorite, tags, notes, folder_id, last_accessed,
                      file_extension, mime_type, bitrate, sample_rate, channels, page_count, author, title, album, genre)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ''', (
                     material_data.get('file_path'),
                     material_data.get('file_name'),
@@ -341,6 +349,11 @@ class DatabaseManager:
         cursor = self.execute(query, params)
         result = cursor.fetchone()
         return result['count'] if result else 0
+    
+    def get_all_file_paths(self) -> List[str]:
+        """获取所有已存在的文件路径列表（用于扫描时快速去重）"""
+        cursor = self.execute('SELECT file_path FROM materials')
+        return [row['file_path'] for row in cursor.fetchall()]
     
     def remove_material_tag(self, material_id: int, tag_id: int):
         """移除素材的标签"""
