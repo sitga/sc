@@ -33,7 +33,6 @@ class MaterialItemWidget(QWidget):
             QFrame {
                 background: #f1f5f9;
                 border-radius: 8px;
-                overflow: hidden;
             }
         """)
         

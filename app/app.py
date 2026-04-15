@@ -69,6 +69,8 @@ class MaterialLibraryApp(QMainWindow):
         self.left_panel.category_selected.connect(self.on_category_selected)
         self.left_panel.folder_selected.connect(self.on_folder_selected)
         self.left_panel.tag_selected.connect(self.on_tag_selected)
+        self.left_panel.add_folder_requested.connect(self.on_add_folder_requested)
+        self.left_panel.add_tag_requested.connect(self.on_add_tag_requested)
         content_splitter.addWidget(self.left_panel)
         
         # 中间面板
@@ -230,8 +232,8 @@ class MaterialLibraryApp(QMainWindow):
             self.scanner.stop()
             self.scanner.wait()
         
-        # 启动新的扫描
-        self.scanner = FileScanner(folder_path)
+        # 启动新的扫描，传递数据库路径
+        self.scanner = FileScanner(folder_path, str(self.db.db_path))
         self.scanner.file_found.connect(self.on_file_found)
         self.scanner.progress_updated.connect(self.on_scan_progress)
         self.scanner.scan_finished.connect(self.on_scan_finished)
@@ -299,7 +301,8 @@ class MaterialLibraryApp(QMainWindow):
             self.thumbnail_generator.stop()
             self.thumbnail_generator.wait()
         
-        self.thumbnail_generator = ThumbnailGenerator(materials)
+        # 传递数据库路径
+        self.thumbnail_generator = ThumbnailGenerator(materials, str(self.db.db_path))
         self.thumbnail_generator.thumbnail_generated.connect(self.on_thumbnail_generated)
         self.thumbnail_generator.progress_updated.connect(self.on_thumbnail_progress)
         self.thumbnail_generator.generation_finished.connect(self.on_thumbnail_finished)
@@ -340,7 +343,35 @@ class MaterialLibraryApp(QMainWindow):
         self.current_search = ''
         self.reset_pagination()
         self.refresh_materials()
-    
+
+    def on_add_folder_requested(self):
+        """添加文件夹请求"""
+        from PySide6.QtWidgets import QFileDialog
+        folder_path = QFileDialog.getExistingDirectory(
+            self, "选择要添加的文件夹", "", QFileDialog.ShowDirsOnly
+        )
+        if folder_path:
+            # 触发导入文件夹流程
+            self.on_import_folder(folder_path)
+
+    def on_add_tag_requested(self):
+        """添加标签请求"""
+        from PySide6.QtWidgets import QInputDialog, QColorDialog
+        tag_name, ok = QInputDialog.getText(self, "添加标签", "输入标签名称:")
+        if ok and tag_name.strip():
+            # 选择颜色
+            color = QColorDialog.getColor()
+            if color.isValid():
+                color_str = color.name()
+            else:
+                color_str = '#6B7280'
+            # 创建标签
+            self.db.add_tag(tag_name.strip(), color_str)
+            # 刷新标签列表
+            all_tags = self.db.get_tags()
+            self.left_panel.set_tags(all_tags)
+            self.update_status(f"已添加标签: {tag_name}")
+
     def on_material_selected(self, material: dict):
         """素材选择"""
         self.right_panel.set_material(material)
